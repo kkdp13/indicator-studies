@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Indicator Studies — Index</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #f9f9f9; color: #222; max-width: 920px; margin: 0 auto; padding: 40px 30px; line-height: 1.62; }
+  h1 { color: #16213e; border-bottom: 3px solid #0f3460; padding-bottom: 12px; }
+  p.intro { color: #555; font-size: 1.02em; }
+  .grid { display: grid; gap: 16px; margin-top: 26px; }
+  a.card { display: block; text-decoration: none; background: white; border: 1px solid #e0e0e0;
+    border-left: 5px solid #0f3460; border-radius: 6px; padding: 16px 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.07);
+    transition: box-shadow .15s ease, transform .15s ease; }
+  a.card:hover { box-shadow: 0 4px 14px rgba(15,52,96,0.18); transform: translateY(-2px); }
+  a.card h2 { margin: 0 0 4px; color: #0f3460; font-size: 1.12em; }
+  a.card .by { color: #888; font-size: 0.85em; font-weight: 400; }
+  a.card p { margin: 6px 0 0; color: #444; font-size: 0.92em; }
+  .tag { display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 0.72em; font-weight: 600; color: #fff; margin-left: 6px; vertical-align: middle; }
+  .t-mom { background: #8e44ad; } .t-sr { background: #16a085; } .t-trend { background: #2980b9; } .t-smc { background: #c0392b; }
+  footer { margin-top: 38px; color: #888; font-size: 0.85em; border-top: 1px solid #ddd; padding-top: 14px; }
+</style>
+</head>
+<body>
+
+<h1>Indicator Studies</h1>
+<p class="intro">Code studies of TradingView Pine&nbsp;v6 indicators — each a self-contained page covering the core idea, step-by-step logic, how to use it, the entry trigger (where relevant), and an honest caveats section. Click any card to open the full study.</p>
+
+<div class="grid">
+
+  <a class="card" href="rsi-divergence-scout.html">
+    <h2>RSI Divergence Scout <span class="tag t-mom">Momentum</span></h2>
+    <p>Pivot-based regular bullish/bearish RSI divergence with a momentum-extreme context filter. How divergence is detected, the 3-bar confirmation lag, and why to treat it as a warning, not a signal.</p>
+  </a>
+
+  <a class="card" href="support-resistance-alpha-wizard.html">
+    <h2>Support &amp; Resistance <span class="by">· Alpha_Wizard</span> <span class="tag t-sr">S/R Zones</span></h2>
+    <p>Pivot highs → resistance, pivot lows → support, drawn as ATR-sized bands. Zone merging (keep highest&nbsp;R / lowest&nbsp;S), the strong-body break filter, MTF mode, and Force&nbsp;%.</p>
+  </a>
+
+  <a class="card" href="doppler-velocity-shift-joat.html">
+    <h2>Doppler Velocity Shift <span class="by">· JOAT</span> <span class="tag t-trend">Trend Strength</span></h2>
+    <p>Measures trend <em>commitment</em> vs <em>fragmentation</em> by counting how often price crosses its EMA (now vs the long-run normal). A trend is "declared" when crossing frequency drops ≥30% for 3 bars — but it's directionless.</p>
+  </a>
+
+  <a class="card" href="liquidity-structure-toolkit-erdensedat.html">
+    <h2>Liquidity &amp; Structure Toolkit <span class="by">· erdensedat</span> <span class="tag t-smc">SMC</span></h2>
+    <p>Six-module SMC overlay. The BOS/CHoCH technique (same-direction = BOS, opposite = CHoCH via the <code>os</code> state), plus the PA and MSB entry signals built on liquidity sweeps. Note: major levels use lookahead.</p>
+  </a>
+
+  <a class="card" href="trend-analyzer-erdensedat.html">
+    <h2>Trend Analyzer <span class="by">· erdensedat</span> <span class="tag t-smc">SMC + Trend</span></h2>
+    <p>Supertrend signal engine filtered by Smart-Money zones. ~10 modules; the entry trigger is the Early-Impulse Supertrend flip matching the latest Order Block, with a recursive Fibonacci TP ladder.</p>
+  </a>
+
+</div>
+
+<footer>
+Indicator study collection · generated 2026-06-26 · self-contained HTML, no external dependencies.<br>
+Studies are code walkthroughs derived from analysis of each script; treat as educational reference, not financial advice.
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RSI Divergence Scout — Code Study</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #f9f9f9; color: #222; max-width: 920px; margin: 0 auto; padding: 40px 30px; line-height: 1.62; }
+  h1 { color: #16213e; border-bottom: 3px solid #0f3460; padding-bottom: 12px; }
+  h2 { color: #0f3460; margin-top: 38px; border-left: 4px solid #0f3460; padding-left: 12px; }
+  h3 { color: #16213e; margin-top: 24px; }
+  code { background: #eef2f5; color: #c0392b; padding: 2px 6px; border-radius: 3px;
+    font-family: "SF Mono", Consolas, monospace; font-size: 0.88em; }
+  pre { background: #1a1a2e; color: #eee; padding: 16px; border-radius: 6px; overflow-x: auto;
+    font-family: "SF Mono", Consolas, monospace; font-size: 0.84em; line-height: 1.5; }
+  pre code { background: transparent; color: inherit; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0; background: white; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+  th, td { padding: 9px 13px; text-align: left; border-bottom: 1px solid #e0e0e0; font-size: 0.92em; vertical-align: top; }
+  th { background: #0f3460; color: white; font-weight: 600; }
+  tr:nth-child(even) td { background: #fafafa; }
+  .note { background: #e8f4f8; border-left: 4px solid #3498db; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .warning { background: #fff8e1; border-left: 4px solid #f39c12; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .success { background: #e8f5e9; border-left: 4px solid #27ae60; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .bear { background: #fdecea; border-left: 4px solid #e74c3c; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .bull { background: #e8f8f0; border-left: 4px solid #16a085; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .toc { background: white; border: 1px solid #ddd; padding: 16px 24px; border-radius: 6px; margin: 20px 0; }
+  .toc a { color: #0f3460; text-decoration: none; } .toc a:hover { text-decoration: underline; }
+  .toc ol { margin: 6px 0; padding-left: 22px; }
+  .meta { background: white; border: 1px solid #ddd; padding: 14px 18px; border-radius: 6px; margin-bottom: 24px; font-size: 0.92em; }
+  .meta strong { color: #0f3460; }
+  ul li, ol li { margin: 5px 0; }
+  .pill { display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 0.78em; font-weight: 600; color: #fff; }
+  .pill-bear { background: #e74c3c; } .pill-bull { background: #16a085; }
+  .lead { font-size: 1.05em; }
+</style>
+</head>
+<body>
+
+<h1>RSI Divergence Scout — Code Study</h1>
+
+<div class="meta">
+  <p><strong>What it is:</strong> A Pine Script v6 overlay indicator that detects <em>regular</em> bullish &amp; bearish RSI divergences from confirmed pivot points, draws pivot-to-pivot lines + labels on the price chart, and fires alerts.</p>
+  <p><strong>Type:</strong> Momentum / reversal-warning study (overlay).&nbsp; <strong>Scope:</strong> regular divergence only (not hidden).&nbsp; <strong>Author note in code:</strong> "Educational study. Not financial advice."</p>
+</div>
+
+<div class="toc">
+  <strong>Contents</strong>
+  <ol>
+    <li><a href="#idea">The core idea in one paragraph</a></li>
+    <li><a href="#inputs">Inputs reference</a></li>
+    <li><a href="#step">How it works — step by step</a></li>
+    <li><a href="#bear">Bearish divergence (pivot highs)</a></li>
+    <li><a href="#bull">Bullish divergence (pivot lows)</a></li>
+    <li><a href="#mechanics">Key mechanics &amp; nuances</a></li>
+    <li><a href="#use">How to use it</a></li>
+    <li><a href="#caveats">Caveats &amp; limitations</a></li>
+    <li><a href="#summary">One-line summary</a></li>
+  </ol>
+</div>
+
+<h2 id="idea">1. The core idea in one paragraph</h2>
+<p class="lead">
+A <strong>divergence</strong> is when price and momentum disagree. This script watches <strong>swing pivots</strong> on price and compares each new pivot's <strong>RSI</strong> to the previous pivot's RSI.
+If price makes a <strong>higher high</strong> but RSI makes a <strong>lower high</strong> (momentum fading at the top) → <span class="pill pill-bear">Bear Div</span>.
+If price makes a <strong>lower low</strong> but RSI makes a <strong>higher low</strong> (selling fading at the bottom) → <span class="pill pill-bull">Bull Div</span>.
+A context filter (RSI must have been in overbought-ish / oversold-ish territory) keeps only the meaningful ones.
+</p>
+
+<h2 id="inputs">2. Inputs reference</h2>
+<table>
+  <tr><th>Input</th><th>Default</th><th>What it does</th></tr>
+  <tr><td><code>rsiLen</code></td><td>14</td><td>RSI period — <code>rsi = ta.rsi(close, 14)</code>.</td></tr>
+  <tr><td><code>pivLeft</code> / <code>pivRight</code></td><td>3 / 3</td><td>Bars required on each side to confirm a swing pivot. Bigger = fewer, more significant pivots (and more lag).</td></tr>
+  <tr><td><code>upperRsiContext</code></td><td>60</td><td><strong>Bear filter:</strong> the <em>previous</em> pivot high's RSI must have been ≥ 60 for a bear divergence to count (i.e. it came from a momentum peak).</td></tr>
+  <tr><td><code>lowerRsiContext</code></td><td>40</td><td><strong>Bull filter:</strong> the <em>previous</em> pivot low's RSI must have been ≤ 40 for a bull divergence to count.</td></tr>
+  <tr><td><code>showBear</code> / <code>showBull</code></td><td>on / on</td><td>Toggle each divergence type.</td></tr>
+  <tr><td><code>showLines</code></td><td>on</td><td>Draw the dashed pivot-to-pivot connector line.</td></tr>
+  <tr><td><code>showRsiValue</code></td><td>on</td><td>Print the RSI value on the label.</td></tr>
+</table>
+
+<h2 id="step">3. How it works — step by step</h2>
+<ol>
+  <li><strong>Compute RSI</strong> of the close (<code>ta.rsi(close, rsiLen)</code>).</li>
+  <li><strong>Find a confirmed pivot.</strong> <code>ta.pivothigh(high, 3, 3)</code> returns a value only once a bar is the highest of the 3 bars on its left <em>and</em> the 3 on its right — so it is confirmed <strong>3 bars after</strong> the pivot actually formed. (Mirror: <code>ta.pivotlow</code> for lows.)</li>
+  <li><strong>Read the pivot's price &amp; RSI at the true pivot bar</strong> using the <code>[pivRight]</code> offset:
+    <pre><code>currentHighPrice = high[pivRight]      // the pivot bar's high (3 bars back)
+currentHighRsi   = rsi[pivRight]       // RSI at that same bar
+currentHighBar   = bar_index - pivRight // place line/label back at the pivot</code></pre>
+  </li>
+  <li><strong>Compare to the previous pivot</strong> of the same type (stored in <code>var</code> state: <code>lastHighPrice/Rsi/Bar</code>, <code>lastLowPrice/Rsi/Bar</code>). This is the heart of the divergence test (see §4 &amp; §5).</li>
+  <li><strong>If divergence is true</strong> → draw the dashed connector line + a label, and set the matching <code>alertcondition</code>.</li>
+  <li><strong>Always roll the reference forward</strong> — even when there's no divergence, the new pivot becomes <code>lastHigh*</code> / <code>lastLow*</code> so the next pivot compares against the most recent one.</li>
+</ol>
+
+<h2 id="bear">4. Bearish divergence (pivot highs)</h2>
+<div class="bear">
+<strong>Definition:</strong> price <strong>higher high</strong> + RSI <strong>lower high</strong>, and the prior high's RSI was elevated. Momentum is weakening into a new price high → potential turn <em>down</em>.
+</div>
+<pre><code>bearishDiv := not na(lastHighPrice) and not na(lastHighRsi) and
+     currentHighPrice &gt; lastHighPrice and   // price: HIGHER high
+     currentHighRsi   &lt; lastHighRsi   and   // RSI:   LOWER high
+     lastHighRsi      &gt;= upperRsiContext    // prior high came from RSI &ge; 60</code></pre>
+<ul>
+  <li>On a true signal it draws a <strong>red dashed line</strong> from the last pivot high to the current one, and a <strong>"Bear Div"</strong> label <em>above</em> the bar (with the RSI value if enabled).</li>
+  <li>Then <code>lastHighPrice/Rsi/Bar</code> are updated to the current pivot.</li>
+</ul>
+
+<h2 id="bull">5. Bullish divergence (pivot lows)</h2>
+<div class="bull">
+<strong>Definition:</strong> price <strong>lower low</strong> + RSI <strong>higher low</strong>, and the prior low's RSI was depressed. Selling pressure is fading into a new price low → potential turn <em>up</em>.
+</div>
+<pre><code>bullishDiv := not na(lastLowPrice) and not na(lastLowRsi) and
+     currentLowPrice &lt; lastLowPrice and    // price: LOWER low
+     currentLowRsi   &gt; lastLowRsi   and    // RSI:   HIGHER low
+     lastLowRsi      &lt;= lowerRsiContext     // prior low came from RSI &le; 40</code></pre>
+<ul>
+  <li>Draws a <strong>green dashed line</strong> from last pivot low to current, and a <strong>"Bull Div"</strong> label <em>below</em> the bar.</li>
+  <li>Rolls <code>lastLow*</code> forward.</li>
+</ul>
+
+<h2 id="mechanics">6. Key mechanics &amp; nuances</h2>
+<table>
+  <tr><th>Aspect</th><th>What's really happening</th></tr>
+  <tr><td><strong>Confirmation lag</strong></td><td>A pivot needs <code>pivRight</code> (3) bars to its right to confirm, so a divergence is detected <strong>3 bars after</strong> the pivot. The code's own comment notes alerts fire on confirmation, not the original pivot bar.</td></tr>
+  <tr><td><strong>Adjacent pivots only</strong></td><td>It compares each new pivot to <em>only the immediately preceding</em> pivot of the same type (single <code>last*</code> slot). It does <strong>not</strong> scan several past pivots — so a divergence against an earlier, non-adjacent swing is missed.</td></tr>
+  <tr><td><strong>Context filter</strong></td><td>The <code>upperRsiContext</code> / <code>lowerRsiContext</code> gates require the prior pivot's RSI to be at a momentum extreme (≥60 / ≤40). This cuts low-value divergences forming in the middle of the range.</td></tr>
+  <tr><td><strong>Reference always rolls</strong></td><td><code>last*</code> is updated on every pivot (divergence or not), so the comparison window is always "this pivot vs the previous pivot."</td></tr>
+  <tr><td><strong>Regular only</strong></td><td>Only <em>regular</em> (reversal) divergence is coded — there is no <em>hidden</em> (continuation) divergence logic.</td></tr>
+  <tr><td><strong>Repaint behaviour</strong></td><td>Non-repainting <em>once the pivot confirms</em> (it uses confirmed pivots). But the line/label are drawn back <em>at</em> the pivot bar, so on a historical chart it can look like the signal appeared earlier than it actually could — that's hindsight placement, not a live edge.</td></tr>
+</table>
+
+<h2 id="use">7. How to use it</h2>
+<div class="bear"><strong>Bear Div (red, above bar)</strong> → momentum exhaustion at a higher high. Watch for a top / look to trim longs or hunt shorts — <em>with confirmation</em>.</div>
+<div class="bull"><strong>Bull Div (green, below bar)</strong> → selling exhaustion at a lower low. Watch for a bottom / look to trim shorts or hunt longs — <em>with confirmation</em>.</div>
+<ul>
+  <li><strong>It's a context/warning tool, not an entry system.</strong> Divergence signals <em>weakening momentum</em>, not an immediate reversal. Pair it with structure (support/resistance, a break of structure, a confirmation candle, or a moving-average cross) before acting.</li>
+  <li><strong>Tune sensitivity</strong> with <code>pivLeft</code>/<code>pivRight</code>: smaller = more (noisier) pivots and earlier but flakier signals; larger = fewer, more significant swings with more lag.</li>
+  <li><strong>Tune the context thresholds</strong>: tighten (e.g. 70 / 30) to demand stronger momentum extremes and fewer signals; loosen (55 / 45) for more.</li>
+  <li><strong>Set alerts</strong> on "Bullish/Bearish RSI divergence" — they fire on pivot confirmation (≈3 bars after the swing), so they're stable but delayed.</li>
+</ul>
+
+<h2 id="caveats">8. Caveats &amp; limitations</h2>
+<div class="warning">
+<ul style="margin:0;">
+  <li><strong>3-bar lag</strong> by construction — you never get the signal at the exact swing, only after it confirms.</li>
+  <li><strong>Only adjacent-pivot comparison</strong> — misses divergence measured against an earlier, non-neighbouring pivot, which is often where the cleanest divergences live.</li>
+  <li><strong>No trend filter</strong> — a bear divergence inside a strong uptrend (or bull div in a strong downtrend) fails frequently; divergence can persist while price keeps trending ("divergence can stay divergent").</li>
+  <li><strong>Regular divergence only</strong> — no hidden/continuation divergence, and no multi-pivot or price/RSI slope confirmation.</li>
+  <li><strong>Educational</strong> — the script self-labels as a study, not a trading system; it carries no stop/target/risk logic.</li>
+</ul>
+</div>
+
+<h2 id="summary">9. One-line summary</h2>
+<div class="success">
+<strong>Compute RSI → find a confirmed swing pivot → compare its price &amp; RSI to the previous same-type pivot → if price and RSI disagree (HH + lower-RSI-high = Bear, LL + higher-RSI-low = Bull) and the prior pivot's RSI was at an extreme (≥60 / ≤40), draw the line + label and fire the alert.</strong> A clean, minimal regular-divergence scout — best treated as a momentum-exhaustion warning to combine with your own confirmation, not a standalone signal.
+</div>
+
+<p style="margin-top:36px; color:#888; font-size:0.85em; border-top:1px solid #ddd; padding-top:14px;">
+RSI Divergence Scout — code study. Generated 2026-06-26. Self-contained HTML, no external dependencies.
+</p>
+
+</body>
+</html>

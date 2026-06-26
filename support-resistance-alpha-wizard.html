@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Support &amp; Resistance (Alpha_Wizard) — Code Study</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #f9f9f9; color: #222; max-width: 920px; margin: 0 auto; padding: 40px 30px; line-height: 1.62; }
+  h1 { color: #16213e; border-bottom: 3px solid #0f3460; padding-bottom: 12px; }
+  h2 { color: #0f3460; margin-top: 38px; border-left: 4px solid #0f3460; padding-left: 12px; }
+  h3 { color: #16213e; margin-top: 24px; }
+  code { background: #eef2f5; color: #c0392b; padding: 2px 6px; border-radius: 3px;
+    font-family: "SF Mono", Consolas, monospace; font-size: 0.88em; }
+  pre { background: #1a1a2e; color: #eee; padding: 16px; border-radius: 6px; overflow-x: auto;
+    font-family: "SF Mono", Consolas, monospace; font-size: 0.84em; line-height: 1.5; }
+  pre code { background: transparent; color: inherit; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0; background: white; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+  th, td { padding: 9px 13px; text-align: left; border-bottom: 1px solid #e0e0e0; font-size: 0.92em; vertical-align: top; }
+  th { background: #0f3460; color: white; font-weight: 600; }
+  tr:nth-child(even) td { background: #fafafa; }
+  .note { background: #e8f4f8; border-left: 4px solid #3498db; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .warning { background: #fff8e1; border-left: 4px solid #f39c12; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .success { background: #e8f5e9; border-left: 4px solid #27ae60; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .bear { background: #fdecea; border-left: 4px solid #e74c3c; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .bull { background: #e8f8f0; border-left: 4px solid #16a085; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .toc { background: white; border: 1px solid #ddd; padding: 16px 24px; border-radius: 6px; margin: 20px 0; }
+  .toc a { color: #0f3460; text-decoration: none; } .toc a:hover { text-decoration: underline; }
+  .toc ol { margin: 6px 0; padding-left: 22px; }
+  .meta { background: white; border: 1px solid #ddd; padding: 14px 18px; border-radius: 6px; margin-bottom: 24px; font-size: 0.92em; }
+  .meta strong { color: #0f3460; }
+  ul li, ol li { margin: 5px 0; }
+  .pill { display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 0.78em; font-weight: 600; color: #fff; }
+  .pill-bear { background: #e74c3c; } .pill-bull { background: #16a085; }
+  .lead { font-size: 1.05em; }
+</style>
+</head>
+<body>
+
+<h1>Support &amp; Resistance (Alpha_Wizard) — Code Study</h1>
+
+<div class="meta">
+  <p><strong>What it is:</strong> A Pine Script v6 overlay that auto-detects support &amp; resistance <em>zones</em> (bands, not single lines) from swing pivots, merges overlapping levels, draws boxes + a dotted center line + labels, tests for breaks, and fires alerts.</p>
+  <p><strong>Type:</strong> Structure / level-mapping study (overlay).&nbsp; <strong>Source:</strong> chart timeframe or higher-TF (MTF via <code>request.security</code>).&nbsp; <strong>Author:</strong> Alpha_Wizard.</p>
+</div>
+
+<div class="toc">
+  <strong>Contents</strong>
+  <ol>
+    <li><a href="#idea">The core idea</a></li>
+    <li><a href="#lifecycle">The zone lifecycle, step by step</a></li>
+    <li><a href="#break">The break filter</a></li>
+    <li><a href="#use">How to use it</a></li>
+    <li><a href="#caveats">Caveats &amp; limitations</a></li>
+    <li><a href="#summary">One-line summary</a></li>
+  </ol>
+</div>
+
+<h2 id="idea">1. The core idea</h2>
+<p class="lead">
+The whole indicator rests on one rule: <strong>pivot HIGHS become resistance, pivot LOWS become support.</strong>
+A swing high is a place sellers showed up before, so it sits <em>above</em> price as a <span class="pill pill-bear">resistance</span> ceiling; a swing low is a place buyers showed up before, so it sits <em>below</em> price as a <span class="pill pill-bull">support</span> floor.
+Everything else in the code — turning each pivot into a band, merging duplicates, capping the count, drawing boxes, testing breaks — is <strong>bookkeeping</strong> around that single idea. If you understand "high → resistance, low → support," you understand the indicator; the rest is just keeping the chart clean and reacting when a level gives way.
+</p>
+
+<h2 id="lifecycle">2. The zone lifecycle, step by step</h2>
+<p>A zone is born from a pivot, grows into a band, merges with its neighbours, gets drawn, and is finally extended or deleted bar by bar. Here is the full journey.</p>
+
+<h3>Step 1 — Find a swing pivot</h3>
+<pre><code>ph = ta.pivothigh(high, sr_pivotLen, sr_pivotLen)   // pivot high  → resistance candidate
+pl = ta.pivotlow (low,  sr_pivotLen, sr_pivotLen)   // pivot low   → support candidate</code></pre>
+<ul>
+  <li><code>sr_pivotLen</code> (default <strong>5</strong>) = the number of bars required on <em>each</em> side for a swing to qualify. A pivot high must be the highest of 5 bars left and 5 bars right.</li>
+  <li><strong>Pivot high → resistance candidate, pivot low → support candidate.</strong></li>
+</ul>
+<div class="warning">
+<strong>⚠️ The pivot confirms <code>sr_pivotLen</code> bars AFTER it actually forms.</strong> The swing is only known once 5 bars have printed to its right, so the zone is anchored back at <code>time[sr_pivotLen]</code> — the real swing bar — not the bar on which it is detected.
+</div>
+
+<h3>Step 2 — Choose the source: chart TF or MTF</h3>
+<table>
+  <tr><th>Mode</th><th>Where pivots come from</th></tr>
+  <tr><td><strong>Chart</strong></td><td>Pivots are read from the current chart timeframe.</td></tr>
+  <tr><td><strong>MTF</strong></td><td><code>request.security</code> pulls pivots from a higher timeframe (e.g. Daily levels plotted on an H1 chart). <code>lastMtfResTime</code> / <code>lastMtfSupTime</code> guards remember the last HTF pivot time so the <em>same</em> higher-TF pivot is not re-added on every chart bar.</td></tr>
+</table>
+
+<h3>Step 3 — Validity check (which side of price?)</h3>
+<pre><code>f_validRes(_y) =&gt; _y &gt; close   // resistance must sit ABOVE price
+f_validSup(_y) =&gt; _y &lt; close   // support    must sit BELOW price</code></pre>
+<p>A pivot high that is already below current price is no longer a ceiling, and a pivot low above price is no longer a floor — those are rejected here before becoming zones.</p>
+
+<h3>Step 4 — Turn the pivot into a BAND</h3>
+<pre><code>vbarLen = max(atr * 0.30, mintick * 3)   // half-height of the zone</code></pre>
+<ul>
+  <li>The zone is <strong>±0.30 × ATR(14)</strong> tall, so it <strong>auto-scales to volatility</strong> — wider bands in fast markets, tighter bands in quiet ones — with a floor of 3 ticks so it never collapses to a hairline.</li>
+  <li><strong>Horizontal span:</strong> from the pivot time minus <code>zoneLeftExt</code> on the left, to <em>now</em> plus <code>zoneRightExt</code> on the right (default extends ~200 bars to the right so the level reaches into the future).</li>
+</ul>
+
+<h3>Step 5 — Merge nearby zones</h3>
+<table>
+  <tr><th>Test</th><th>When it fires</th></tr>
+  <tr><td><code>f_zonesTouch</code></td><td>Two zones overlap or the gap between them is ≤ <code>mintick</code>.</td></tr>
+  <tr><td><code>f_zonesNear</code></td><td>The gap is ≤ <code>minZoneDist</code>% of price (a relative, price-scaled tolerance).</td></tr>
+</table>
+<div class="note">
+<strong>The merge rule keeps the conservative edge:</strong> when two zones combine, <strong>resistance keeps the HIGHEST level</strong> (<code>math.max</code>) and <strong>support keeps the LOWEST level</strong> (<code>math.min</code>). Resistance is pushed up to the toughest ceiling; support is pulled down to the firmest floor.
+</div>
+<p>A second, <strong>global</strong> pass — <code>f_mergeResAll</code> / <code>f_mergeSupAll</code>, implemented as <code>while</code>-loops — sweeps the whole list again to collapse any remaining clusters that the pairwise pass left behind.</p>
+
+<h3>Step 6 — Draw &amp; cap</h3>
+<ul>
+  <li>Each surviving zone is rendered as a <strong>box</strong> + a <strong>dotted center line</strong> + a <strong>label</strong>.</li>
+  <li><code>maxZones</code> (default <strong>15</strong>) caps the total; when exceeded, the <strong>oldest zone is dropped</strong>.</li>
+  <li>Optional <code>showOnlyLast2</code> trims the view down to just <strong>1 resistance + 1 support</strong> (the nearest active levels).</li>
+</ul>
+
+<h3>Step 7 — Each bar: extend, test, break</h3>
+<ol>
+  <li><strong>Invalidation delete:</strong> if price has crossed to the wrong side of a zone (resistance now below price, support now above), the zone is deleted.</li>
+  <li><strong>Otherwise extend</strong> the zone's right edge forward to the current bar.</li>
+  <li><strong>Test for a break</strong> (see §3).</li>
+  <li>On a <strong>confirmed break</strong>: set the <code>didBreak</code> flag, <strong>fire the alert</strong>, and <strong>delete the zone</strong>.</li>
+</ol>
+
+<h3>Step 8 — Force % (penetration readout)</h3>
+<div class="note">
+The label can show a <strong>Force %</strong> — how deep price has pushed into the band: <strong>0%</strong> at the far edge, <strong>100%</strong> at the near edge, <strong>&gt;100%</strong> beyond the band (optionally capped). It is a "<em>how hard is price pressing this level</em>" gauge for reading pressure — it does <strong>not</strong> feed zone creation or the break test.
+</div>
+
+<h2 id="break">3. The break filter</h2>
+<p>How strictly a "break" counts is configurable, from a bare close-through to a full-bodied, conviction candle.</p>
+<table>
+  <tr><th>Mode</th><th>Rule</th></tr>
+  <tr><td><strong>Plain</strong></td><td><code>close &gt; level</code> — price simply closes beyond the level (mirror <code>close &lt; level</code> for support).</td></tr>
+  <tr><td><strong>Strict</strong> (<code>useStrongBodyBreak</code>)</td><td>The <strong>full candle body</strong> must clear the band, the candle must be <strong>directional</strong>, <strong>not a doji</strong> (body/range &gt; 0.20), and a <strong>strong body</strong> (body/range ≥ 0.15 <em>and</em> body ≥ ATR × 0.15).</td></tr>
+</table>
+<p><code>confirm_on_close</code> gates the break on the candle actually closing — it requires <code>barstate.isconfirmed</code> so an intrabar spike through the level does not count until the bar finishes.</p>
+
+<h2 id="use">4. How to use it</h2>
+<div class="bear"><strong>Resistance zone above price (red ceiling)</strong> → a bearish-reaction area. Expect sellers to lean on it; watch for rejection, or a clean break that flips it.</div>
+<div class="bull"><strong>Support zone below price (green floor)</strong> → a bullish-reaction area. Expect buyers to defend it; watch for a bounce, or a break that fails it.</div>
+<ul>
+  <li><strong>Wait for confirmation.</strong> The zones map <em>where</em> price is likely to react — they do not tell you it <em>will</em>. Trade the reaction: a rejection, a confirmed break, or a retest of a broken level.</li>
+  <li><strong>It is not an auto buy/sell system.</strong> It carries no entries, stops, or targets — it is a structure map to combine with your own confirmation and risk plan.</li>
+  <li><strong>Use MTF for context:</strong> plotting higher-TF zones on a lower-TF chart shows the levels the bigger players are watching.</li>
+  <li><strong>Tune the clutter:</strong> <code>maxZones</code>, <code>showOnlyLast2</code>, and <code>minZoneDist</code> control how many levels stay on screen.</li>
+</ul>
+
+<h2 id="caveats">5. Caveats &amp; limitations</h2>
+<div class="warning">
+<ul style="margin:0;">
+  <li><strong>Pivots lag by <code>sr_pivotLen</code> bars</strong> (default 5) — a zone cannot appear until the swing has confirmed, so you never get the level at the exact swing bar.</li>
+  <li><strong>Broken zones are DELETED, not kept as flipped levels.</strong> Once a level breaks it is removed entirely — the indicator does not retain it as a "support-turned-resistance" (or vice-versa) flip line, which is a common manual technique.</li>
+  <li><strong>Cosmetic quirk:</strong> the <code>confirm_on_close</code> input sits under a stray group name <em>"Wizard Volumetric Order Blocks Settings"</em> — a harmless copy-paste leftover from another script; it has no functional effect.</li>
+  <li><strong>It is a level map, not a system</strong> — no trend filter, no entries/exits, no risk logic.</li>
+</ul>
+</div>
+
+<h2 id="summary">6. One-line summary</h2>
+<div class="success">
+<strong>Swing pivot (high → resistance, low → support) → check it is on the valid side of price → wrap it in an ATR-sized band → merge duplicates (keep the highest resistance / lowest support) → draw &amp; cap the list → then each bar: extend it right, run the strong-body break test, and delete it on a break or invalidation while firing the alert.</strong> A clean auto-zone mapper — best read as "where price is likely to react," confirmation still up to you.
+</div>
+
+<p style="margin-top:36px; color:#888; font-size:0.85em; border-top:1px solid #ddd; padding-top:14px;">
+Support &amp; Resistance (Alpha_Wizard) — code study. Generated 2026-06-26. Self-contained HTML, no external dependencies.
+</p>
+
+</body>
+</html>

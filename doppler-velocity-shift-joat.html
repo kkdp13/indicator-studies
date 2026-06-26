@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Doppler Velocity Shift [JOAT] — Code Study</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #f9f9f9; color: #222; max-width: 920px; margin: 0 auto; padding: 40px 30px; line-height: 1.62; }
+  h1 { color: #16213e; border-bottom: 3px solid #0f3460; padding-bottom: 12px; }
+  h2 { color: #0f3460; margin-top: 38px; border-left: 4px solid #0f3460; padding-left: 12px; }
+  h3 { color: #16213e; margin-top: 24px; }
+  code { background: #eef2f5; color: #c0392b; padding: 2px 6px; border-radius: 3px;
+    font-family: "SF Mono", Consolas, monospace; font-size: 0.88em; }
+  pre { background: #1a1a2e; color: #eee; padding: 16px; border-radius: 6px; overflow-x: auto;
+    font-family: "SF Mono", Consolas, monospace; font-size: 0.84em; line-height: 1.5; }
+  pre code { background: transparent; color: inherit; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0; background: white; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+  th, td { padding: 9px 13px; text-align: left; border-bottom: 1px solid #e0e0e0; font-size: 0.92em; vertical-align: top; }
+  th { background: #0f3460; color: white; font-weight: 600; }
+  tr:nth-child(even) td { background: #fafafa; }
+  .note { background: #e8f4f8; border-left: 4px solid #3498db; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .warning { background: #fff8e1; border-left: 4px solid #f39c12; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .success { background: #e8f5e9; border-left: 4px solid #27ae60; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .bear { background: #fdecea; border-left: 4px solid #e74c3c; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .bull { background: #e8f8f0; border-left: 4px solid #16a085; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .toc { background: white; border: 1px solid #ddd; padding: 16px 24px; border-radius: 6px; margin: 20px 0; }
+  .toc a { color: #0f3460; text-decoration: none; } .toc a:hover { text-decoration: underline; }
+  .toc ol { margin: 6px 0; padding-left: 22px; }
+  .meta { background: white; border: 1px solid #ddd; padding: 14px 18px; border-radius: 6px; margin-bottom: 24px; font-size: 0.92em; }
+  .meta strong { color: #0f3460; }
+  ul li, ol li { margin: 5px 0; }
+  .pill { display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 0.78em; font-weight: 600; color: #fff; }
+  .pill-bear { background: #e74c3c; } .pill-bull { background: #16a085; }
+  .pill-acc { background: #0f3460; } .pill-exh { background: #f39c12; } .pill-stable { background: #7f8c8d; }
+  .lead { font-size: 1.05em; }
+</style>
+</head>
+<body>
+
+<h1>Doppler Velocity Shift [JOAT] — Code Study</h1>
+
+<div class="warning">
+<strong>Read this first — it is NOT a directional (up/down) indicator.</strong>
+This study does <strong>not</strong> tell you bull vs bear. It measures trend <strong>COMMITMENT</strong> (price accelerating, staying on one side of its moving average) vs <strong>FRAGMENTATION</strong> (price exhausting, chopping back and forth across it). Here the word "trend" means only the <span class="pill pill-acc">Accelerating</span> state — a directionless statement that "price is committed to one side." It never says <em>which</em> side on its own. To get direction you must read the sign of the residual separately (see §5).
+</div>
+
+<div class="meta">
+  <p><strong>What it is:</strong> A Pine Script v6 overlay study by <em>officialjackofalltrades</em> that detects trend <strong>acceleration</strong> (commitment) vs <strong>exhaustion</strong> (chop) by measuring how often price crosses its own moving average — now versus its long-run normal.</p>
+  <p><strong>Type:</strong> Trend-acceleration / exhaustion detector (overlay).&nbsp; <strong>Core trick:</strong> zero-crossing frequency of a detrended price wave, read like a Doppler shift.&nbsp; <strong>Author note:</strong> "Pair with a directional indicator for entry."</p>
+</div>
+
+<div class="toc">
+  <strong>Contents</strong>
+  <ol>
+    <li><a href="#idea">The core idea in one paragraph</a></li>
+    <li><a href="#step">How it works — step by step</a></li>
+    <li><a href="#declare">How a TREND is declared (the key)</a></li>
+    <li><a href="#event">Event firing &amp; cooldown</a></li>
+    <li><a href="#caveat">The critical caveat — it is directionless</a></li>
+    <li><a href="#limits">Limitations</a></li>
+    <li><a href="#summary">One-line summary</a></li>
+  </ol>
+</div>
+
+<h2 id="idea">1. The core idea in one paragraph</h2>
+<p class="lead">
+When price is <strong>trending</strong>, it stays on one side of its moving average — so its <em>detrended</em> wave (price minus EMA) rarely crosses zero → <strong>LOW</strong> crossing frequency.
+When price <strong>chops</strong>, it whips back and forth across the average → <strong>frequent</strong> zero-crossings.
+The script measures the crossing frequency <em>right now</em> against <em>its own long-run normal</em>, and reads the difference like a Doppler shift: a <strong>DROP</strong> in crossing frequency (fewer crossings than usual) = "trend (acceleration)", a <strong>RISE</strong> = exhaustion / chop. The frequency is the signal — not price, not direction.
+</p>
+
+<h2 id="step">2. How it works — step by step</h2>
+
+<h3>Step 1 — Detrend the price into a wave</h3>
+<pre><code>detrendEMA = ta.ema(close, 20)
+residual   = close - detrendEMA            // the wave around zero
+// ATR-normalized (default ON):
+residual   = (close - detrendEMA) / ta.atr(20)</code></pre>
+<p>Subtracting a 20-period EMA strips the trend out and leaves a wave that oscillates around <strong>zero</strong>. <strong>Above zero</strong> = price is above its EMA; <strong>below zero</strong> = below it. Dividing by <code>ta.atr(20)</code> (on by default) normalizes the wave so its amplitude is comparable across symbols and volatility regimes.</p>
+
+<h3>Step 2 — Count zero-crossings</h3>
+<pre><code>isCross = residual * residual[1] &lt; 0       // sign flipped between bars</code></pre>
+<p>A product of the current and previous residual that is <strong>negative</strong> means the wave changed sign — i.e. <strong>price crossed its EMA</strong> on this bar. <strong>Frequent crossings = chop</strong> (price keeps flip-flopping around the mean); <strong>rare crossings = directional commitment</strong> (price holds one side).</p>
+
+<h3>Step 3 — Instant (recent) crossing frequency</h3>
+<pre><code>crossingsInWin = math.sum(isCross ? 1 : 0, 40)   // crossings in last 40 bars
+freqInstant    = crossingsInWin / 40             // recent crossing rate</code></pre>
+<p>The recent crossing rate over a rolling <strong>40-bar</strong> window. This is the "current frequency" the Doppler reading compares.</p>
+
+<h3>Step 4 — Baseline (normal) crossing frequency</h3>
+<pre><code>freqBaseline = ta.sma(freqInstant, 200)          // the long-run "normal"</code></pre>
+<p>A 200-bar average of the instant frequency — the symbol's <strong>own normal</strong> crossing rate. Everything is judged relative to this, so there are no hard-coded "magic" frequency levels.</p>
+
+<h3>Step 5 — The Doppler shift</h3>
+<pre><code>shiftRaw = (freqInstant - freqBaseline) / freqBaseline   // % deviation
+shiftEMA = ta.ema(shiftRaw, 3)                            // smoothed</code></pre>
+<table>
+  <tr><th><code>shiftEMA</code> sign</th><th>Meaning</th></tr>
+  <tr><td><strong>NEGATIVE</strong> (fewer crossings than normal)</td><td>Crossing frequency has dropped → price is holding one side of its EMA → <strong>acceleration / trend</strong>.</td></tr>
+  <tr><td><strong>POSITIVE</strong> (more crossings than normal)</td><td>Crossing frequency has risen → price is whipping across its EMA → <strong>exhaustion / chop</strong>.</td></tr>
+</table>
+<p>The value is a <em>percentage</em> deviation from baseline: <code>shiftEMA = -0.30</code> means crossings are running <strong>30% below</strong> the 200-bar normal. The 3-bar EMA just takes the jitter off the raw shift.</p>
+
+<h2 id="declare">3. How a TREND is declared (the key)</h2>
+<div class="note">
+A trend is not declared the instant the shift goes negative. There are <strong>two gates</strong>: a <strong>threshold</strong> and a <strong>multi-bar confirmation</strong>.
+</div>
+<pre><code>// Gate 1 — threshold; Gate 2 — consecutive-bar streak
+accStreak := shiftEMA &lt; -0.30 ? accStreak + 1 : 0
+exhStreak := shiftEMA &gt;  0.30 ? exhStreak + 1 : 0
+
+curState = accStreak &gt;= confirmBars ? "Accelerating" :
+           exhStreak &gt;= confirmBars ? "Exhausting"   : "Stable"
+// confirmBars = 3</code></pre>
+<p>Putting it plainly:</p>
+<ul>
+  <li><span class="pill pill-acc">Accelerating</span> (the "trend" state) is declared when the smoothed shift has been <strong>below −0.30</strong> — crossing frequency ≥30% below the 200-bar baseline — for <strong>3 consecutive bars</strong> (<code>accStreak &gt;= confirmBars</code>).</li>
+  <li><span class="pill pill-exh">Exhausting</span> is the mirror: <code>shiftEMA</code> above <strong>+0.30</strong> for <strong>3 consecutive bars</strong>.</li>
+  <li><span class="pill pill-stable">Stable</span> — everything in between (neither streak has reached 3).</li>
+</ul>
+<div class="warning">
+"Accelerating" means the wave is crossing zero markedly <em>less</em> than usual, sustained for 3 bars. It is a statement about <strong>commitment to one side of the EMA</strong> — still with <strong>no direction attached</strong>.
+</div>
+
+<h2 id="event">4. Event firing &amp; cooldown</h2>
+<p>The state is continuous, but the visible <strong>label / line is fired once</strong> at the moment the streak first reaches the confirmation count, then suppressed by a cooldown so signals don't cluster.</p>
+<pre><code>evtAcc = accStreak == confirmBars and (bar_index - lastAccBar) &gt;= cooldown   // cooldown = 8
+// on fire: draw the ACCEL label/line, then  lastAccBar := bar_index</code></pre>
+<ul>
+  <li><code>accStreak == confirmBars</code> — fires on the <em>exact</em> bar the streak hits 3 (the transition), not on every subsequent accelerating bar.</li>
+  <li><code>(bar_index - lastAccBar) &gt;= cooldown (8)</code> — at least 8 bars must pass since the last accel event, preventing a burst of repeated labels.</li>
+  <li><strong>Anomaly flag</strong> — raised when the shift is extreme: <code>|shiftEMA| &gt; 0.30 × 2.0 = 0.60</code> (i.e. crossings running 60%+ away from normal in either direction).</li>
+</ul>
+
+<h2 id="caveat">5. The critical caveat — it is directionless</h2>
+<div class="warning">
+<strong>"Accelerating" tells you price is committed to ONE side of the EMA — but not which side. It could be a strong move UP or a strong move DOWN.</strong> The crossing-frequency signal is blind to direction by construction.
+</div>
+<p>To recover direction, read the <strong>sign of the residual</strong> separately:</p>
+<div class="bull"><strong>residual &gt; 0</strong> (price <em>above</em> its EMA) + <span class="pill pill-acc">Accelerating</span> → committed <strong>uptrend</strong>.</div>
+<div class="bear"><strong>residual &lt; 0</strong> (price <em>below</em> its EMA) + <span class="pill pill-acc">Accelerating</span> → committed <strong>downtrend</strong>.</div>
+<ul>
+  <li>The author's own note says it directly: <strong>"Pair with a directional indicator for entry."</strong></li>
+  <li>Think of it as a trend-<strong>STRENGTH</strong> meter (how committed / how exhausted), not a trend-<strong>DIRECTION</strong> signal. The direction has to come from somewhere else — the residual sign above, or a separate directional tool.</li>
+</ul>
+
+<h2 id="limits">6. Limitations</h2>
+<div class="warning">
+<ul style="margin:0;">
+  <li><strong>Low-resolution frequency proxy.</strong> Counting zero-crossings is a coarse stand-in for "frequency" — the author admits it is <em>not</em> a real FFT / spectral measurement. It captures only how often the sign flips, not the true spectral content of the move.</li>
+  <li><strong>Built-in lag.</strong> Signals are delayed by the <strong>3-bar confirmation</strong> requirement. The indicator is <strong>non-repainting</strong>, but it is <strong>late by construction</strong> — you only learn the state is "Accelerating" three bars after the streak began (and the 40/200-bar windows + 3-bar EMA add their own smoothing lag).</li>
+  <li><strong>Directionless</strong> — restating §5: it never gives bull vs bear on its own; it must be paired with a directional read.</li>
+</ul>
+</div>
+
+<h2 id="summary">7. One-line summary</h2>
+<div class="success">
+<strong>close − EMA → a wave around zero → count its zero-crossings (recent 40-bar rate vs the 200-bar normal) → express the change as a Doppler shift % → declare "Accelerating" (trend) when the shift sits below −30% for 3 bars, or "Exhausting" (chop) when above +30% → fire a label once, gated by an 8-bar cooldown.</strong> A trend-<em>commitment</em> meter, not a direction signal — read the residual's sign (or a separate directional tool) to know up vs down.
+</div>
+
+<p style="margin-top:36px; color:#888; font-size:0.85em; border-top:1px solid #ddd; padding-top:14px;">
+Doppler Velocity Shift [JOAT] — code study. Generated 2026-06-26. Self-contained HTML, no external dependencies.
+</p>
+
+</body>
+</html>

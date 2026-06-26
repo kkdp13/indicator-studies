@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Liquidity &amp; Structure Toolkit [erdensedat] — Code Study</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #f9f9f9; color: #222; max-width: 920px; margin: 0 auto; padding: 40px 30px; line-height: 1.62; }
+  h1 { color: #16213e; border-bottom: 3px solid #0f3460; padding-bottom: 12px; }
+  h2 { color: #0f3460; margin-top: 38px; border-left: 4px solid #0f3460; padding-left: 12px; }
+  h3 { color: #16213e; margin-top: 24px; }
+  code { background: #eef2f5; color: #c0392b; padding: 2px 6px; border-radius: 3px;
+    font-family: "SF Mono", Consolas, monospace; font-size: 0.88em; }
+  pre { background: #1a1a2e; color: #eee; padding: 16px; border-radius: 6px; overflow-x: auto;
+    font-family: "SF Mono", Consolas, monospace; font-size: 0.84em; line-height: 1.5; }
+  pre code { background: transparent; color: inherit; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0; background: white; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+  th, td { padding: 9px 13px; text-align: left; border-bottom: 1px solid #e0e0e0; font-size: 0.92em; vertical-align: top; }
+  th { background: #0f3460; color: white; font-weight: 600; }
+  tr:nth-child(even) td { background: #fafafa; }
+  .note { background: #e8f4f8; border-left: 4px solid #3498db; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .warning { background: #fff8e1; border-left: 4px solid #f39c12; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .success { background: #e8f5e9; border-left: 4px solid #27ae60; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .bear { background: #fdecea; border-left: 4px solid #e74c3c; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .bull { background: #e8f8f0; border-left: 4px solid #16a085; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .toc { background: white; border: 1px solid #ddd; padding: 16px 24px; border-radius: 6px; margin: 20px 0; }
+  .toc a { color: #0f3460; text-decoration: none; } .toc a:hover { text-decoration: underline; }
+  .toc ol { margin: 6px 0; padding-left: 22px; }
+  .meta { background: white; border: 1px solid #ddd; padding: 14px 18px; border-radius: 6px; margin-bottom: 24px; font-size: 0.92em; }
+  .meta strong { color: #0f3460; }
+  ul li, ol li { margin: 5px 0; }
+  .pill { display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 0.78em; font-weight: 600; color: #fff; }
+  .pill-bear { background: #e74c3c; } .pill-bull { background: #16a085; }
+  .lead { font-size: 1.05em; }
+</style>
+</head>
+<body>
+
+<h1>Liquidity &amp; Structure Toolkit [erdensedat] — Code Study</h1>
+
+<div class="meta">
+  <p><strong>What it is:</strong> A multi-module Pine Script v6 <em>SMC</em> (Smart-Money-Concepts) overlay that combines six tools on one chart — major liquidity targets, a BOS/CHoCH structure engine, a sweep-based signal engine, an Initial-Balance box, a volume-profile/POC box, and moving averages + VWAP.</p>
+  <p><strong>Type:</strong> Liquidity &amp; market-structure study (overlay).&nbsp; <strong>Core trick:</strong> it mixes a <em>slow</em> external structure (1H swing highs/lows = liquidity) with a <em>fast</em> internal structure (2-bar fractals = BOS/CHoCH) and fires signals where the two interact.&nbsp; <strong>Status:</strong> decision-support, not a trade system.</p>
+</div>
+
+<div class="toc">
+  <strong>Contents</strong>
+  <ol>
+    <li><a href="#overview">Overview — six modules in one overlay</a></li>
+    <li><a href="#boschoch">The BOS/CHoCH technique (the heart)</a></li>
+    <li><a href="#entry">The entry strategy — liquidity sweep → reaction</a></li>
+    <li><a href="#modules">The other modules briefly</a></li>
+    <li><a href="#caveats">Caveats &amp; limitations</a></li>
+    <li><a href="#summary">One-line summary</a></li>
+  </ol>
+</div>
+
+<h2 id="overview">1. Overview — six modules in one overlay</h2>
+<p class="lead">
+The toolkit stacks six independent SMC modules onto a single overlay. The design that makes it tick: it reads structure at <strong>two scales at once</strong> — a <strong>slow external</strong> scale (1H swing highs/lows that act as liquidity targets) and a <strong>fast internal</strong> scale (2-bar fractals that produce BOS/CHoCH labels). The signal engine fires precisely where these two interact: where price reaches a major liquidity level and the fast structure then reacts.
+</p>
+
+<table>
+  <tr><th>Module</th><th>What it builds</th><th>Scale / source</th></tr>
+  <tr><td><strong>Major Targets</strong></td><td>BSL / SSL liquidity lines (buy-side &amp; sell-side liquidity) from higher-TF pivots — the levels price hunts.</td><td><strong>Slow:</strong> 1H pivots, <code>10/10</code></td></tr>
+  <tr><td><strong>BLVL = BOS / CHoCH</strong></td><td>Break-of-structure / change-of-character labels from confirmed fractals.</td><td><strong>Fast:</strong> chart-TF <code>2/2</code> fractals</td></tr>
+  <tr><td><strong>Signal Engine</strong></td><td>Price-action (PA) and market-structure-break (MSB) buy/sell triangles.</td><td>Sweep + reaction</td></tr>
+  <tr><td><strong>IB Box</strong></td><td>Initial Balance — high/low/mid of the first 60&nbsp;min of the session.</td><td>Session, first 60&nbsp;min</td></tr>
+  <tr><td><strong>VP / POC Box</strong></td><td>Volume profile + point-of-control magnet.</td><td>LTF volume, 4H anchor</td></tr>
+  <tr><td><strong>MAs / VWAP</strong></td><td>Moving averages + VWAP for trend &amp; mean context.</td><td>Chart TF</td></tr>
+</table>
+
+<div class="note">
+<strong>Key design idea:</strong> SLOW external structure (1H swing highs/lows = liquidity targets) + FAST internal structure (2-bar fractals = BOS/CHoCH). Entries fire <em>where they interact</em> — price reaches a 1H liquidity level, sweeps it, then the fast fractal structure reacts. The rest of the modules (IB, POC, VWAP) supply context and targets.
+</div>
+
+<h2 id="boschoch">2. The BOS/CHoCH technique (the heart)</h2>
+<p>
+This is the engine most readers come for. It is surprisingly small: the script only ever remembers the most recent <em>unbroken</em> swing high and swing low, and a single state variable for which way structure last broke.
+</p>
+
+<h3>Step A — fractals define the live levels</h3>
+<p>
+Confirmed 2-bar fractals mark the swings. Each new confirmed swing updates the level the script watches and resets that level's "broken" flag:
+</p>
+<pre><code>ph = ta.pivothigh(high, 2, 2)   // swing high: 2 bars each side
+pl = ta.pivotlow(low,  2, 2)    // swing low:  2 bars each side
+
+if not na(ph)
+    upLvl    := high[2]   // level ABOVE — most recent unbroken swing high
+    upBroken := false     // reset: this level is fresh
+if not na(pl)
+    dnLvl    := low[2]    // level BELOW — most recent unbroken swing low
+    dnBroken := false</code></pre>
+<p>
+So at any moment the script holds <strong>the most recent unbroken swing high (<code>upLvl</code>) and swing low (<code>dnLvl</code>)</strong> — the two rails the next break is measured against.
+</p>
+
+<h3>Step B — detect the break</h3>
+<pre><code>brkUp = closeBeyond ? close &gt; upLvl : high &gt; upLvl   // broke the high
+brkDn = closeBeyond ? close &lt; dnLvl : low  &lt; dnLvl   // broke the low</code></pre>
+<p>
+With the <strong>"Close Beyond Level"</strong> input on, a break needs a <em>close</em> through the level (<code>close &gt; upLvl</code> / <code>close &lt; dnLvl</code>) — stricter, fewer false breaks. With it off, a single <em>wick</em> through the level (<code>high &gt; upLvl</code> / <code>low &lt; dnLvl</code>) counts — earlier, but noisier.
+</p>
+
+<h3>Step C — classify with one state variable <code>os</code></h3>
+<p>
+<code>os</code> holds the <strong>last break direction</strong> (+1 = up, −1 = down). Every new break is compared to it:
+</p>
+<pre><code>// upward break
+if brkUp and not upBroken
+    txt := (os == -1) ? "CHoCH" : "BOS"   // opposite of last → CHoCH, same → BOS
+    os  := 1                              // structure now points UP
+    upBroken := true
+
+// downward break (mirror)
+if brkDn and not dnBroken
+    txt := (os == 1) ? "CHoCH" : "BOS"
+    os  := -1                             // structure now points DOWN
+    dnBroken := true</code></pre>
+
+<div class="bull">
+<strong>BOS (Break of Structure)</strong> = a break in the <strong>same</strong> direction as the last break (<code>os</code> unchanged) → <span class="pill pill-bull">continuation</span>. The trend is extending the way it was already going.
+</div>
+<div class="bear">
+<strong>CHoCH (Change of Character)</strong> = a break in the <strong>opposite</strong> direction to the last break → <span class="pill pill-bear">reversal</span>, and <code>os</code> <em>flips</em>. The first counter-move that breaks structure is the "character change."
+</div>
+
+<div class="note">
+<strong>The whole trick in one sentence:</strong> the script just remembers which way structure last broke (<code>os</code>) and compares every new break to it — same direction is a BOS, opposite direction is a CHoCH and flips the state. There is no complicated trend model underneath; it is one remembered direction plus a comparison.
+</div>
+
+<div class="warning">
+<strong>Two consequences of the <code>2/2</code> fractals:</strong> they are <em>very sensitive</em> — small swings constantly qualify, so the chart produces lots of micro BOS/CHoCH labels that are not major turns. And the 2-bar right side means every label carries a <strong>2-bar confirmation lag</strong> (a swing is only confirmed two bars after it forms).
+</div>
+
+<h2 id="entry">3. The entry strategy — liquidity sweep → reaction</h2>
+<p class="lead">
+The playbook is the classic SMC sequence: a major liquidity level gets <strong>swept</strong> (price pokes through it and snaps back), and then price <strong>reacts</strong>. The toolkit gives you two ways to take that reaction — a fast price-action read and a slower structure-confirmed read.
+</p>
+
+<h3>Sweep detection — against the major 1H BSL/SSL levels</h3>
+<p>
+A sweep is measured against the slow 1H liquidity lines, not the fast fractals. The test is "traded through the level but closed back on the safe side" — i.e. a rejection:
+</p>
+<pre><code>// swept a sell-side low and closed back ABOVE it = bullish rejection
+touchSSL = low  &lt;= price and close &gt; price
+
+// swept a buy-side high and closed back BELOW it = bearish rejection
+touchBSL = high &gt;= price and close &lt; price</code></pre>
+<p>
+<code>touchSSL</code> means the bar dipped into sell-side liquidity (a low) and closed above it — buyers reclaimed it. <code>touchBSL</code> is the mirror at buy-side liquidity (a high). These are the trigger events the two signal types build on.
+</p>
+
+<h3>PA signal — Price Action (faster)</h3>
+<div class="bull">
+<strong>PA Buy:</strong> <code>paBuySig = touchSSL and validGreen</code> — a sell-side sweep with an <em>immediate</em> bullish rejection candle (or the first valid green candle within 10 bars of the sweep). <code>isDoji</code> (body ≤ 15% of range) is filtered out so the rejection candle has real body. = <strong>sweep + immediate rejection</strong>.
+</div>
+<div class="bear">
+<strong>PA Sell</strong> mirrors it: <code>paSellSig = touchBSL and validRed</code> — a buy-side sweep with an immediate bearish rejection candle. = sweep + immediate rejection at the top.
+</div>
+<p>
+PA is the aggressive read: it acts on the rejection candle itself, the moment liquidity is taken. Earlier entry, less confirmation.
+</p>
+
+<h3>MSB signal — Market Structure Break (more confirmation)</h3>
+<p>
+MSB waits for the fast structure to actually break <em>after</em> the sweep. It latches which side was swept, then arms only if structure then breaks that way:
+</p>
+<pre><code>// latch the sweep direction
+if anyTouchSSL
+    lastBouncedFrom := 1     // we just swept a low
+if anyTouchBSL
+    lastBouncedFrom := -1    // we just swept a high
+
+// fire when structure breaks the SAME way as the sweep
+msbBuySig  = brkUp and lastBouncedFrom == 1    // swept a low, THEN broke up
+msbSellSig = brkDn and lastBouncedFrom == -1   // swept a high, THEN broke down
+// resets lastBouncedFrom after firing</code></pre>
+<div class="bull"><strong>MSB Buy</strong> = swept a sell-side low, <em>then</em> the fast structure broke up (a BOS/CHoCH up). Sweep + subsequent structure-break confirmation. Slower, but the reaction is proven.</div>
+<div class="bear"><strong>MSB Sell</strong> = swept a buy-side high, <em>then</em> structure broke down. Mirror.</div>
+
+<div class="note">
+<strong>The playbook:</strong> (1) mark the major 1H liquidity (BSL/SSL); (2) wait for a <em>sweep + rejection</em> of one of those levels; (3) enter <strong>aggressively on the rejection candle (PA)</strong>, or <strong>on confirmation once the fast structure breaks (MSB)</strong>; (4) use POC / IB / VWAP for context and as logical targets. PA = earlier &amp; noisier; MSB = later &amp; cleaner — same idea, two confidence levels.
+</div>
+
+<h2 id="modules">4. The other modules briefly</h2>
+<table>
+  <tr><th>Module</th><th>What it does</th></tr>
+  <tr><td><strong>IB Box</strong></td><td>Initial Balance — captures the <strong>high / low / mid</strong> of the first 60&nbsp;minutes of the session and draws the box. The IB range is a classic intraday reference: range expansion beyond it, and the mid as a magnet.</td></tr>
+  <tr><td><strong>VP / POC Box</strong></td><td>A volume profile built from <strong>lower-TF volume</strong>, anchored on a <strong>4H</strong> window. The POC (point of control = highest-volume price) is drawn as a magnet. A <strong>15% hysteresis</strong> band stops the POC from flickering bar-to-bar between adjacent rows. <strong>Model 2</strong> projects the <em>previous</em> period's POC forward as a magnet/target for the current period.</td></tr>
+  <tr><td><strong>MAs / VWAP</strong></td><td>Moving averages and VWAP for trend bias and mean-reversion context — the backdrop the sweeps and structure breaks are read against.</td></tr>
+</table>
+
+<h2 id="caveats">5. Caveats &amp; limitations</h2>
+<div class="warning">
+<ul style="margin:0;">
+  <li><strong>⚠️ Lookahead repaint on the Major Targets (the biggest one to distrust).</strong> The BSL/SSL levels are pulled with <code>request.security(... lookahead = barmerge.lookahead_on)</code>. That means the higher-TF levels — and everything built on them (the sweeps, and the PA/MSB signals) — can look <strong>more accurate in hindsight than they were live</strong>. On historical bars the level appears to have been known before it actually closed. This is the single thing to trust least.</li>
+  <li><strong>Two structure scales — don't conflate them.</strong> The chart-TF <code>2/2</code> fractals (small BOS/CHoCH labels) are a totally different scale from the 1H <code>10/10</code> pivots (the major liquidity). A small CHoCH label is <em>not</em> a major turn — read the little labels as micro-structure, not as the big picture.</li>
+  <li><strong>Pivot lag.</strong> The fast fractals confirm 2 bars late; the 1H pivots confirm 10 bars late on their own TF. Levels and labels are inherently delayed relative to where the swing actually formed.</li>
+  <li><strong>POC soft intrabar repaint.</strong> The volume profile / POC recomputes <code>on barstate.islast</code> only, so the live POC can shift during the forming bar and settle once the bar closes.</li>
+  <li><strong>It's decision-support, not a system.</strong> There is no stop, target, position-sizing or risk logic anywhere in the script — it marks liquidity, structure and context, and leaves the trade management to you.</li>
+</ul>
+</div>
+
+<h2 id="summary">6. One-line summary</h2>
+<div class="success">
+<strong>BOS vs CHoCH = compare each new break to the last one</strong> (same direction → <em>BOS / continuation</em>; opposite → <em>CHoCH / reversal</em>, and the <code>os</code> state flips). <strong>Entries = sweep a major 1H liquidity level + reject the candle (PA, aggressive) or + break the fast structure afterwards (MSB, confirmed)</strong>, with POC / IB / VWAP as context and targets — but treat the major liquidity levels cautiously, because they are read with lookahead enabled.
+</div>
+
+<p style="margin-top:36px; color:#888; font-size:0.85em; border-top:1px solid #ddd; padding-top:14px;">
+Liquidity &amp; Structure Toolkit [erdensedat] — code study. Generated 2026-06-26. Self-contained HTML, no external dependencies.
+</p>
+
+</body>
+</html>

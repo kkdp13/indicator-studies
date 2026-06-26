@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trend Analyzer (erdensedat) — Code Study</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #f9f9f9; color: #222; max-width: 920px; margin: 0 auto; padding: 40px 30px; line-height: 1.62; }
+  h1 { color: #16213e; border-bottom: 3px solid #0f3460; padding-bottom: 12px; }
+  h2 { color: #0f3460; margin-top: 38px; border-left: 4px solid #0f3460; padding-left: 12px; }
+  h3 { color: #16213e; margin-top: 24px; }
+  code { background: #eef2f5; color: #c0392b; padding: 2px 6px; border-radius: 3px;
+    font-family: "SF Mono", Consolas, monospace; font-size: 0.88em; }
+  pre { background: #1a1a2e; color: #eee; padding: 16px; border-radius: 6px; overflow-x: auto;
+    font-family: "SF Mono", Consolas, monospace; font-size: 0.84em; line-height: 1.5; }
+  pre code { background: transparent; color: inherit; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0; background: white; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+  th, td { padding: 9px 13px; text-align: left; border-bottom: 1px solid #e0e0e0; font-size: 0.92em; vertical-align: top; }
+  th { background: #0f3460; color: white; font-weight: 600; }
+  tr:nth-child(even) td { background: #fafafa; }
+  .note { background: #e8f4f8; border-left: 4px solid #3498db; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .warning { background: #fff8e1; border-left: 4px solid #f39c12; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .success { background: #e8f5e9; border-left: 4px solid #27ae60; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .bear { background: #fdecea; border-left: 4px solid #e74c3c; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .bull { background: #e8f8f0; border-left: 4px solid #16a085; padding: 12px 16px; margin: 16px 0; border-radius: 4px; }
+  .toc { background: white; border: 1px solid #ddd; padding: 16px 24px; border-radius: 6px; margin: 20px 0; }
+  .toc a { color: #0f3460; text-decoration: none; } .toc a:hover { text-decoration: underline; }
+  .toc ol { margin: 6px 0; padding-left: 22px; }
+  .meta { background: white; border: 1px solid #ddd; padding: 14px 18px; border-radius: 6px; margin-bottom: 24px; font-size: 0.92em; }
+  .meta strong { color: #0f3460; }
+  ul li, ol li { margin: 5px 0; }
+  .pill { display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 0.78em; font-weight: 600; color: #fff; }
+  .pill-bear { background: #e74c3c; } .pill-bull { background: #16a085; }
+  .lead { font-size: 1.05em; }
+</style>
+</head>
+<body>
+
+<h1>Trend Analyzer (erdensedat) — Code Study</h1>
+
+<div class="meta">
+  <p><strong>What it is:</strong> A large multi-module Pine Script v6 <em>overlay</em> that layers a Supertrend trend engine, Smart-Money-Concept (SMC) zones (FVGs, Order Blocks, BOS/CHoCH, liquidity sweeps), a recursive Fibonacci take-profit engine and a momentum dashboard into a single indicator.</p>
+  <p><strong>Type:</strong> Confluence trend-following + SMC decision-support (overlay).&nbsp; <strong>Scope:</strong> ~9–10 cooperating modules.&nbsp; <strong>The reader wants three things here:</strong> the strategy, how each module works, and the entry trigger.</p>
+</div>
+
+<div class="toc">
+  <strong>Contents</strong>
+  <ol>
+    <li><a href="#strategy">Strategy in one sentence</a></li>
+    <li><a href="#modules">How the modules work</a></li>
+    <li><a href="#trigger">The entry trigger — three tiers</a></li>
+    <li><a href="#caveats">Caveats &amp; limitations</a></li>
+    <li><a href="#summary">One-line summary</a></li>
+  </ol>
+</div>
+
+<h2 id="strategy">1. Strategy in one sentence</h2>
+<div class="note">
+<p class="lead" style="margin:0;">
+This is a <strong>confluence trend-following + SMC system</strong>: take a <strong>Supertrend trend-flip</strong> as the direction, <strong>confirm</strong> it with an <strong>Order Block</strong> in the same direction, use a faster Supertrend (<em>"Early Impulse"</em>) as the <strong>trigger</strong>, and manage the trade with a <strong>recursive Fibonacci take-profit engine</strong> — while FVGs, rejection blocks, BOS/CHoCH and liquidity sweeps provide <strong>context</strong> and a dashboard reads <strong>momentum</strong>. About nine modules are layered into one overlay, but the spine is simple: <span class="pill pill-bull">trend</span> &rarr; <span class="pill pill-bull">location</span> &rarr; <span class="pill pill-bull">trigger</span> &rarr; <span class="pill pill-bull">management</span>.
+</p>
+</div>
+
+<h2 id="modules">2. How the modules work</h2>
+<p>Each module is independent on the chart but feeds the others through a few shared state variables (notably <code>last_ob_dir</code> from the Order Blocks and <code>d_at</code>/<code>d_im</code> from the two Supertrends). The spine is modules ③ + ④ (signals) gated by ② (location).</p>
+
+<h3>① FVG Engine — Fair Value Gaps &amp; raids</h3>
+<p>Detects the classic <strong>3-candle imbalance</strong>: a gap between candle 1 and candle 3 that candle 2 leaves unfilled.</p>
+<pre><code>bull_fvg = low &gt; high[2]     // up-gap: current low above the high 2 bars back
+bear_fvg = low[2] &gt; high     // down-gap: low 2 bars back above current high
+// each must come with displacement and pass a (threshold × ATR) size filter</code></pre>
+<ul>
+  <li><strong>"FVG" mode</strong> — the box is <em>deleted on mitigation</em> (once price trades back through the gap, it's gone).</li>
+  <li><strong>"Breakers" mode</strong> — instead of deleting, a mitigated FVG <em>flips into a breaker</em> zone (former support/resistance that now acts the other way).</li>
+  <li><strong>Raids</strong> — a wick pokes <em>into</em> the gap and the candle <em>closes back out</em>: a liquidity grab, marked with an <code>"x"</code>.</li>
+</ul>
+
+<h3>② Order Blocks &amp; Rejection Blocks — feeds the trigger</h3>
+<p>This is the location module the entry alert depends on.</p>
+<pre><code>// Order Block: last opposite-color candle before a displacement move
+bull_ob = bull_fvg and close[2] &lt; open[2]   // last down-candle before an up-displacement
+// Rejection Block: a pivot whose wick is &gt; 50% of the candle's range</code></pre>
+<ul>
+  <li>On <strong>mitigation</strong>, an Order Block re-labels to a <strong>"Breaker Block"</strong>; a Rejection Block re-labels to a <strong>"Mitigation Block"</strong> (drawn gray).</li>
+  <li>Critically, it sets <code>last_ob_dir</code> to <strong>+1 (bullish)</strong> or <strong>−1 (bearish)</strong> — the most recent Order Block direction. <strong>This variable is what the entry trigger reads.</strong></li>
+</ul>
+
+<h3>③ Kinetic Core — the primary signal engine</h3>
+<pre><code>[_, d_at] = ta.supertrend(2.0, 10)      // main Supertrend (factor 2.0, ATR 10)
+buy_sig  = ta.change(d_at) &lt; 0          // direction flips up   → BUY
+sell_sig = ta.change(d_at) &gt; 0          // direction flips down → SELL</code></pre>
+<p>A flip of the <strong>main Supertrend</strong> is the <strong>primary BUY/SELL</strong> and prints the big label. <code>d_at</code> is the Supertrend direction; a change in it is the trend flip.</p>
+
+<h3>④ Early Impulse — the faster trigger Supertrend</h3>
+<pre><code>[_, d_im] = ta.supertrend(1.3, 7)            // faster Supertrend (factor 1.3, ATR 7)
+imp_buy  = d_im &lt; 0 and d_im[1] &gt; 0          // flips up   BEFORE the main one
+imp_sell = d_im &gt; 0 and d_im[1] &lt; 0          // flips down BEFORE the main one</code></pre>
+<p>Because it is tuned tighter, <code>d_im</code> turns <strong>ahead of</strong> the main trail. It prints small <strong>▲ / ▼ triangles</strong> and is the early-warning leg of the trigger (Tier 2 below).</p>
+
+<h3>⑤ Kinetic MA Trail (Macro) — the bias filter</h3>
+<p>A <code>ta.wma(close, 20)</code> turned into a <strong>one-way trailing line</strong>: a rising floor in an uptrend, a falling ceiling in a downtrend, wrapped in an ATR cloud. It is the <strong>macro filter</strong> — you take signals with it, not against it.</p>
+
+<h3>⑥ Dynamic Target Engine — recursive Fibonacci TPs</h3>
+<p>On a signal it captures the trade frame, then projects a self-extending TP ladder.</p>
+<pre><code>entry  = close
+stop   = st_at                         // the Supertrend value = stop
+e_diff = math.abs(close - st_at)       // 1R risk distance
+// TPs at ~1.618R, ~2.618R … each stage grows by stage × 1.5</code></pre>
+<p>When the <strong>furthest TP is hit</strong>, the engine <strong>advances a stage</strong> and projects new, further targets — so a strong trend keeps extending its own ladder instead of capping out.</p>
+
+<h3>⑦ BOS Engine — structure</h3>
+<p>The standard toolkit Break-of-Structure / Change-of-Character read: fractal pivots define swing points; a <strong>break</strong> registers when price <em>closes</em> beyond a swing. It's a <strong>BOS</strong> if the break is in the same direction as the running structure (<code>bos_os</code>) and a <strong>CHoCH</strong> if it's opposite. Levels print <strong>dashed as a "candidate"</strong>, then turn <strong>solid on the confirmed break</strong>.</p>
+
+<h3>⑧ MTF Highs/Lows — reference levels</h3>
+<pre><code>request.security(syminfo.tickerid, "D", high, lookahead = barmerge.lookahead_on)
+// PDH / PDL · PWH / PWL · PMH / PML  (prev day / week / month highs &amp; lows)</code></pre>
+<p>Draws prior-period high/low levels for daily, weekly and monthly — the magnets price reaches for. (Note the <code>lookahead_on</code> — see Caveats.)</p>
+
+<h3>⑨ Liquidity Sweep Motor — context</h3>
+<p>A <strong>wick past</strong> a daily/weekly/monthly level <strong>+ close back inside</strong> &rarr; a <strong>"Liquidity Sweep"</strong>. This is the SMC tell that a level was raided for stops before the real move — ideally the bar before your trigger.</p>
+
+<h3>⑩ Panel — the momentum dashboard</h3>
+<p>A table that reads the current state at a glance: <strong>bias</strong>, live <strong>Price Change &amp; RR</strong>, <strong>RSI</strong>, <strong>MFI</strong>, <strong>EFI</strong>, <strong>Momentum</strong>, <strong>Volatility</strong>, <strong>ADX</strong>, <strong>TSI</strong> and <strong>Volume</strong>. It confirms, it does not trigger.</p>
+
+<table>
+  <tr><th>#</th><th>Module</th><th>Job</th><th>Feeds</th></tr>
+  <tr><td>①</td><td>FVG Engine</td><td>Imbalances + breakers + raids</td><td>Context / location</td></tr>
+  <tr><td>②</td><td>Order / Rejection Blocks</td><td>Supply-demand zones</td><td><code>last_ob_dir</code> &rarr; <strong>trigger</strong></td></tr>
+  <tr><td>③</td><td>Kinetic Core</td><td>Main Supertrend flip</td><td>Primary BUY/SELL (Tier 1)</td></tr>
+  <tr><td>④</td><td>Early Impulse</td><td>Faster Supertrend flip</td><td>Early ▲/▼ (Tier 2)</td></tr>
+  <tr><td>⑤</td><td>Kinetic MA Trail</td><td>WMA(20) one-way trail + ATR cloud</td><td>Macro bias filter</td></tr>
+  <tr><td>⑥</td><td>Dynamic Target Engine</td><td>Recursive fib TP ladder</td><td>Management</td></tr>
+  <tr><td>⑦</td><td>BOS Engine</td><td>BOS / CHoCH structure</td><td>Continue vs reassess</td></tr>
+  <tr><td>⑧</td><td>MTF Highs/Lows</td><td>PDH/PDL/PWH/PWL/PMH/PML</td><td>Targets / magnets</td></tr>
+  <tr><td>⑨</td><td>Liquidity Sweep Motor</td><td>Wick past level + close back in</td><td>Context before entry</td></tr>
+  <tr><td>⑩</td><td>Panel</td><td>Momentum dashboard</td><td>Confirmation read</td></tr>
+</table>
+
+<h2 id="trigger">3. The entry trigger — three tiers</h2>
+<p>The indicator surfaces <strong>three layers of signal</strong>, fastest-but-loosest to slowest-but-firmest. The third is the one the author actually intends you to act on.</p>
+
+<h3>Tier 1 — Trend signal (the main Supertrend flip)</h3>
+<p>The main Supertrend (③) flips &rarr; a big <strong>BUY / SELL</strong> label prints and the <strong>TP ladder resets</strong> to a fresh frame. This is the <em>direction</em>, but it is the slowest of the three.</p>
+
+<h3>Tier 2 — Early Impulse (the faster Supertrend flip)</h3>
+<p>The faster Supertrend (④) flips and prints a <strong>▲ / ▼ triangle</strong>. It fires <strong>before</strong> the main trail — earlier, but on its own it whipsaws in chop.</p>
+
+<h3>Tier 3 — the confluence alert (the intended trigger)</h3>
+<p>The real trigger gates the early impulse against the most recent Order Block direction, and fires <strong>once per setup</strong>:</p>
+<pre><code>if imp_buy and last_ob_dir == 1 and not ob_alert_fired
+    alert("Bullish Impulse ... matching the last Bullish Order Block")
+    ob_alert_fired := true
+// mirror for imp_sell and last_ob_dir == -1</code></pre>
+<div class="bull">
+<strong>Bullish trigger</strong> <span class="pill pill-bull">Bull</span> — an <strong>Early-Impulse flip up</strong> (<code>imp_buy</code>) that happens in the <strong>same direction as the latest Order Block</strong> (<code>last_ob_dir == 1</code>), fired <strong>once</strong> per setup (<code>ob_alert_fired</code> latch). Momentum is turning up <em>at a place where smart-money demand already exists</em>.
+</div>
+<div class="bear">
+<strong>Bearish trigger</strong> <span class="pill pill-bear">Bear</span> — an <strong>Early-Impulse flip down</strong> (<code>imp_sell</code>) in the <strong>same direction as the latest bearish Order Block</strong> (<code>last_ob_dir == -1</code>), once per setup. Momentum is rolling over <em>at established supply</em>.
+</div>
+<p>So the trigger is not the raw triangle and not the big label — it is <strong>"Early-Impulse flip + matching Order Block,"</strong> the point where speed (Tier 2) and location (module ②) line up.</p>
+
+<h3>The playbook (how the modules combine in order)</h3>
+<ol>
+  <li><strong>Bias</strong> — macro <strong>MA trail (⑤)</strong> + main <strong>Supertrend (③)</strong> agree on a direction. Trade with it.</li>
+  <li><strong>Location</strong> — price is at an <strong>Order Block / FVG / Rejection Block</strong>, ideally <em>just after a liquidity sweep (⑨)</em>.</li>
+  <li><strong>Trigger</strong> — the <strong>Early-Impulse flip matching the OB direction</strong> fires (Tier 3 alert).</li>
+  <li><strong>Manage</strong> — <strong>Supertrend value = stop</strong>; ride the <strong>recursive fib TPs (⑥)</strong>.</li>
+  <li><strong>Structure check</strong> — <strong>BOS</strong> in your direction = continue; <strong>CHoCH</strong> against you = reassess / get flat.</li>
+</ol>
+
+<h2 id="caveats">4. Caveats &amp; limitations</h2>
+<div class="warning">
+<ul style="margin:0;">
+  <li><strong>MTF levels repaint.</strong> The PDH/PDL/PWH/etc. use <code>request.security(... lookahead = barmerge.lookahead_on)</code>, which pulls higher-timeframe values that weren't yet final live — so these levels look <em>cleaner in backtest than in real time</em>. Don't trust their historical tidiness as live edge.</li>
+  <li><strong>Supertrend whipsaws in ranges.</strong> Both Supertrends chop in sideways markets — that is exactly why the <strong>OB-confluence filter (Tier 3) exists</strong>: it discards impulse flips with no matching zone. <em>Prefer the alert over the raw ▲/▼ triangles.</em></li>
+  <li><strong>Supertrend can flip intrabar.</strong> A live triangle can appear and then vanish before the bar closes — treat live triangles as <em>provisional</em>. The alert is configured <code>freq_once_per_bar_close</code>, so it's the safer read.</li>
+  <li><strong>Decision-support, not a complete system.</strong> Position <strong>sizing</strong> and the discretionary call on <em>whether the location is genuinely good</em> are on the user; the script gives you trend, zones, trigger and a TP map — not a turnkey strategy.</li>
+</ul>
+</div>
+
+<h2 id="summary">5. One-line summary</h2>
+<div class="success">
+<strong>Strategy:</strong> Supertrend trend-following <em>filtered by Smart-Money zones</em>. <strong>Entry trigger:</strong> the <em>Early-Impulse Supertrend flip in the same direction as the latest Order Block</em> (the confluence alert, once per setup); the main Supertrend BUY/SELL flip is the slower confirmation. Bias from the macro MA + main Supertrend, location from OB/FVG/RB after a liquidity sweep, management from the Supertrend stop + recursive fib TPs, and a BOS/CHoCH check to continue or reassess.
+</div>
+
+<p style="margin-top:36px; color:#888; font-size:0.85em; border-top:1px solid #ddd; padding-top:14px;">
+Trend Analyzer (erdensedat) — code study. Generated 2026-06-26. Self-contained HTML, no external dependencies.
+</p>
+
+</body>
+</html>
